@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Master's Multi-Mode Ascent</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Courier New', monospace; color: white; }
+        #lobby { 
+            position: fixed; width: 100%; height: 100%; background: #020617; 
+            display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 10;
+        }
+        .menu-btn { 
+            width: 200px; padding: 15px; margin: 10px; border: 2px solid #8b5cf6; 
+            background: rgba(139, 92, 246, 0.2); color: white; font-weight: bold; cursor: pointer; text-align: center;
+        }
+        .menu-btn:hover { background: #8b5cf6; }
+        canvas { display: none; background: #020617; margin: auto; border: 2px solid #8b5cf6; }
+        .ui { position: fixed; top: 10px; left: 10px; color: #8b5cf6; font-size: 16px; font-weight: bold; pointer-events: none; display: none; }
+        .controls { position: fixed; bottom: 20px; left: 10px; right: 10px; display: none; justify-content: space-between; align-items: flex-end; }
+        .btn { width: 60px; height: 60px; background: rgba(139, 92, 246, 0.2); border: 2px solid #8b5cf6; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; user-select: none; }
+        .btn-large { width: 100px; height: 45px; background: rgba(239, 68, 68, 0.4); border-color: #ef4444; }
+    </style>
+</head>
+<body>
+    <div id="lobby">
+        <h1 style="color: #8b5cf6; text-shadow: 0 0 10px #8b5cf6;">MASTER'S LOBBY</h1>
+        <p>Pilih Mode Permainan:</p>
+        <div class="menu-btn" onclick="startGame('easy')">EASY (Sangat Mudah)</div>
+        <div class="menu-btn" onclick="startGame('normal')">NORMAL (Standar)</div>
+        <div class="menu-btn" onclick="startGame('medium')">MEDIUM (+30% Sulit)</div>
+        <div class="menu-btn" onclick="startGame('hard')" style="border-color: #ef4444; color: #f87171;">HARD (90% Lebih Susah!)</div>
+    </div>
+
+    <div class="ui" id="gameUI">
+        SCORE: <span id="scoreVal">0</span> / 1000 | MODE: <span id="modeDisplay">-</span><br>
+        TIME STOP: <span id="tsVal">2</span> LEFT
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+    
+    <div class="controls" id="gameControls">
+        <div style="display:flex; gap:10px;">
+            <div class="btn" id="leftBtn">LEFT</div>
+            <div class="btn" id="rightBtn">RIGHT</div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:10px;">
+            <div class="btn btn-large" id="tsBtn">TIME STOP</div>
+            <div class="btn" id="jumpBtn">JUMP</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        let difficulty = { speedMult: 1, widthMult: 1 };
+        let gameActive = false;
+
+        function startGame(mode) {
+            document.getElementById('lobby').style.display = 'none';
+            canvas.style.display = 'block';
+            document.getElementById('gameUI').style.display = 'block';
+            document.getElementById('gameControls').style.display = 'flex';
+            document.getElementById('modeDisplay').innerText = mode.toUpperCase();
+
+            if (mode === 'easy') { difficulty = { speedMult: 0.5, widthMult: 1.5 }; }
+            if (mode === 'normal') { difficulty = { speedMult: 1, widthMult: 1 }; }
+            if (mode === 'medium') { difficulty = { speedMult: 1.3, widthMult: 0.8 }; }
+            if (mode === 'hard') { difficulty = { speedMult: 2.5, widthMult: 0.5 }; }
+
+            gameActive = true;
+            initPlatforms();
+            loop();
+        }
+
+        let score = 0;
+        let timeStopCount = 2;
+        let timeStopped = false;
+        const player = { x: 185, y: 500, width: 25, height: 25, color: '#8b5cf6', dx: 0, dy: 0, speed: 5, jumpForce: 13, grounded: false, jumpCount: 0 };
+        const gravity = 0.6;
+        let platforms = [];
+
+        function initPlatforms() {
+            platforms = [{ x: 0, y: 580, width: 400, height: 20, id: 0, moveSpeed: 0 }];
+            for (let i = 1; i < 7; i++) { addPlatform(580 - (i * 100)); }
+        }
+
+        function addPlatform(yPos) {
+            let speed = 0;
+            let baseWidth = 100 * difficulty.widthMult;
+
+            if (score >= 10) {
+                speed = (Math.random() * 2 + 1) * (Math.random() > 0.5 ? 1 : -1) * difficulty.speedMult;
+            }
+            if (score >= 30) { speed *= 1.5; baseWidth *= 0.8; }
+
+            platforms.push({
+                x: Math.random() * (canvas.width - baseWidth),
+                y: yPos,
+                width: baseWidth, height: 15,
+                id: Math.random(), moveSpeed: speed
+            });
+        }
+
+        const keys = {};
+        function handleJump() {
+            if (player.grounded) { player.dy = -player.jumpForce; player.grounded = false; player.jumpCount = 1; }
+            else if (player.jumpCount < 2) { player.dy = -player.jumpForce; player.jumpCount = 2; }
+        }
+
+        function triggerTimeStop() {
+            if (timeStopCount > 0 && !timeStopped) {
+                timeStopped = true; timeStopCount--;
+                document.getElementById('tsVal').innerText = timeStopCount;
+                setTimeout(() => { timeStopped = false; }, 3000);
+            }
+        }
+
+        function update() {
+            if (!gameActive) return;
+            if (keys['ArrowRight'] || keys['d']) player.dx = player.speed;
+            else if (keys['ArrowLeft'] || keys['a']) player.dx = -player.speed;
+            else player.dx = 0;
+
+            player.dy += gravity; player.x += player.dx; player.y += player.dy;
+
+            if (player.y < 250) {
+                let diff = 250 - player.y; player.y = 250;
+                platforms.forEach(p => { p.y += diff; if (p.y > canvas.height) { platforms.splice(platforms.indexOf(p), 1); addPlatform(0); } });
+            }
+
+            if (!timeStopped) {
+                platforms.forEach(p => { p.x += p.moveSpeed; if (p.x <= 0 || p.x + p.width >= canvas.width) p.moveSpeed *= -1; });
+            }
+
+            player.grounded = false;
+            platforms.forEach((plat) => {
+                if (player.dy > 0 && player.x < plat.x + plat.width && player.x + player.width > plat.x && player.y + player.height >= plat.y && player.y + player.height <= plat.y + 15) {
+                    player.dy = 0; player.y = plat.y - player.height; player.grounded = true; player.jumpCount = 0;
+                    if (this.lastId !== plat.id && plat.id !== 0) { score++; document.getElementById('scoreVal').innerText = score; this.lastId = plat.id; }
+                    if (!timeStopped) player.x += plat.moveSpeed;
+                }
+            });
+
+            if (player.x < 0) player.x = 0;
+            if (player.x + player.width > canvas.width) player.x = canvas.width - player.width;
+            if (player.y > canvas.height) { player.y = 450; player.dy = 0; }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            canvas.width = 400; canvas.height = 600;
+            platforms.forEach(plat => {
+                ctx.fillStyle = timeStopped ? '#1e1b4b' : (plat.moveSpeed !== 0 ? '#ef4444' : '#475569');
+                ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+            });
+            ctx.fillStyle = player.color;
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+        }
+
+        function loop() { update(); draw(); if (gameActive) requestAnimationFrame(loop); }
+
+        window.addEventListener('keydown', e => { keys[e.key] = true; if (e.key === 'ArrowUp') handleJump(); });
+        window.addEventListener('keyup', e => keys[e.key] = false);
+
+        const setupBtn = (id, key, action) => {
+            const btn = document.getElementById(id);
+            btn.addEventListener('touchstart', (e) => { e.preventDefault(); if (action) action(); else keys[key] = true; });
+            btn.addEventListener('touchend', (e) => { e.preventDefault(); if (!action) keys[key] = false; });
+        };
+        setupBtn('leftBtn', 'ArrowLeft'); setupBtn('rightBtn', 'ArrowRight'); setupBtn('jumpBtn', 'ArrowUp', handleJump); setupBtn('tsBtn', null, triggerTimeStop);
+    </script>
+</body>
+</html>
+
